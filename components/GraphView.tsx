@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import StreamingInfo from "./StreamingInfo";
 import type { GraphNode, GraphLink } from "@/lib/vault";
 import type { ForceGraphMethods as Graph2DMethods } from "react-force-graph-2d";
 import { Markdown } from "./Markdown";
@@ -586,6 +587,9 @@ function GraphView({
       >
         {selected && (
           <div className="break-words pb-2">
+            {(selected.kind === "movie" || selected.kind === "watchlist") && (
+              <StreamingInfo key={selected.id} id={selected.id} />
+            )}
             {wikiPage === "loading" && <div className="text-muted">Loading…</div>}
             {wikiPage === "missing" &&
               // taste nodes are synthesized from a hub bullet, so the bullet is
