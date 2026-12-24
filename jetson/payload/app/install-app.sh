@@ -21,12 +21,13 @@
 set -euo pipefail
 
 REPO_URL="${1:-}"
-APP_DIR=/opt/wikigardener/app-src
+APP_DIR="${WG_APP_DIR:-/opt/wikigardener/app-src}"
+ETC="${WG_ETC:-/etc/wikigardener}"
+UNITS_DIR="${WG_UNITS_DIR:-/etc/systemd/system}"
 VAULT=/var/lib/wikigardener/vault
-KEY_FILE=/etc/wikigardener/anthropic.key
 IMAGE=node:20-bookworm-slim
 if [ -z "${APP_MEMORY:-}" ]; then
-  if [ -e /etc/systemd/system/llama-server.service ]; then APP_MEMORY=700m; else APP_MEMORY=2g; fi
+  if [ -e "${WG_UNITS_DIR:-/etc/systemd/system}/llama-server.service" ]; then APP_MEMORY=700m; else APP_MEMORY=2g; fi
 fi
 # Node's heap: ~75% of the container limit, so V8 gives memory back before
 # docker's OOM killer has to
@@ -92,17 +93,26 @@ if [ "$BUILD_RC" != 0 ]; then
 fi
 
 echo "== installing wikigardener-app.service"
-API_KEY=""
-[ -f "$KEY_FILE" ] && API_KEY="$(cat "$KEY_FILE")"
-# subscription auth for the chat agent (Claude Agent SDK): a token minted by
-# `claude setup-token` on any logged-in machine, copied to the Nano. When
-# present it powers chat via the user's Claude subscription — no API billing.
-OAUTH_TOKEN=""
-[ -f /etc/wikigardener/claude-oauth.token ] && OAUTH_TOKEN="$(cat /etc/wikigardener/claude-oauth.token)"
-# TMDB key (movie search/posters); .env.local never travels via git
-TMDB_KEY=""
-[ -f /etc/wikigardener/tmdb.key ] && TMDB_KEY="$(cat /etc/wikigardener/tmdb.key)"
-cat > /etc/systemd/system/wikigardener-app.service <<EOF
+# secrets reach the container through a root-only env file, never through the
+# world-readable unit or `docker run` arguments
+#  - CLAUDE_CODE_OAUTH_TOKEN: subscription auth for the chat agent, minted by
+#    `claude setup-token` on any logged-in machine and copied to the Nano
+#  - TMDB_API_KEY: movie search/posters; .env.local never travels via git
+ENV_FILE="$ETC/app.env"
+mkdir -p "$ETC"
+install -m 600 /dev/null "$ENV_FILE"  # (re)create 0600 before anything secret lands
+for pair in ANTHROPIC_API_KEY:anthropic.key \
+            CLAUDE_CODE_OAUTH_TOKEN:claude-oauth.token \
+            TMDB_API_KEY:tmdb.key; do
+  src="$ETC/${pair#*:}"
+  value=""
+  if [ -f "$src" ]; then
+    chmod 600 "$src"  # hand-made key files are often left world-readable
+    value="$(tr -d '[:space:]' < "$src")"
+  fi
+  printf '%s=%s\n' "${pair%%:*}" "$value" >> "$ENV_FILE"
+done
+cat > "$UNITS_DIR/wikigardener-app.service" <<EOF
 [Unit]
 Description=Marquee wiki app (Dockerized Next.js) on :3000
 After=docker.service
@@ -117,9 +127,7 @@ ExecStart=/usr/bin/docker run --name wikigardener-app --rm \\
   -v $VAULT:/vault \\
   -e VAULT_PATH=/vault \\
   -e IS_SANDBOX=1 \\
-  -e ANTHROPIC_API_KEY=$API_KEY \\
-  -e CLAUDE_CODE_OAUTH_TOKEN=$OAUTH_TOKEN \\
-  -e TMDB_API_KEY=$TMDB_KEY \\
+  --env-file $ENV_FILE \\
   $IMAGE npm start
 ExecStop=/usr/bin/docker stop wikigardener-app
 Restart=on-failure
