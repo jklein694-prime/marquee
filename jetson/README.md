@@ -351,6 +351,10 @@ subscription-only setup (`/etc/wikigardener/claude-oauth.token`, no key)
 falls back to the slower Claude Agent SDK engine, the only one that can use
 that token.
 
+The installer copies these (and `tmdb.key`) into `/etc/wikigardener/app.env`
+(0600), which the service passes to the container. Edit the source files, not
+`app.env`, then run `sudo wikigardener update --force`.
+
 ## Your Claude credentials on the device
 
 Your **Anthropic API key** powers the Sonnet audits, the app's chat, and any
