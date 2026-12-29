@@ -90,7 +90,11 @@ cp "$PINS" "$OUT/PINS.env"
 # --- vault seed ------------------------------------------------------------------
 say "seeding vault snapshot from: $VAULT"
 [ -d "$VAULT" ] || { echo "FATAL: vault not found: $VAULT" >&2; exit 1; }
-rsync -a --delete --exclude .git --exclude .obsidian "$VAULT/" "$OUT/vault-seed/"
+# vault-seed.exclude lists vault paths that must never reach the payload (or
+# git): work material and anything else private. --delete-excluded also clears
+# copies left in an existing $OUT by an earlier build.
+rsync -a --delete --delete-excluded --exclude .git --exclude .obsidian \
+  --exclude-from "$HERE/vault-seed.exclude" "$VAULT/" "$OUT/vault-seed/"
 
 # --- manifest --------------------------------------------------------------------
 say "writing MANIFEST.sha256"

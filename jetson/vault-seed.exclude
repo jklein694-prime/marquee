@@ -1,0 +1,10 @@
+# vault-seed.exclude — paths in your Obsidian vault that build-payload.sh never
+# copies into the payload's vault-seed (and so never into git).
+# One rsync pattern per line. A trailing / means a folder; a leading / anchors
+# it at the vault root; otherwise it matches at any depth. Lines starting with
+# # are comments. See "FILTER RULES" in `man rsync`.
+
+# Parallel Technologies work material (Teams transcript, site photos)
+parallel-notes/
+# JobTread exports
+jobtread-*.pdf
