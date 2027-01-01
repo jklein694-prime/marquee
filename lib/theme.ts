@@ -1,5 +1,5 @@
-// Design tokens for code that paints outside the DOM (the 2D canvas, the
-// three.js graph, the PWA manifest). app/globals.css is the source of truth;
+// Design tokens for code that paints outside the DOM (the star chart
+// canvas, the PWA manifest). app/globals.css is the source of truth;
 // this reads the custom properties once per page load. The fallback table is
 // only for environments with no document (SSR of a client component's first
 // pass, tests) and mirrors the CSS so a missing token never paints black.
@@ -11,17 +11,11 @@ const FALLBACK: Record<string, string> = {
   "--muted": "#a89d90",
   "--accent": "#f5b942",
   "--verdict-loved": "#f5b942",
-  "--verdict-liked": "#d19a4a",
-  "--verdict-meh": "#8a8178",
-  "--verdict-disliked": "#c0452f",
-  "--node-unrated": "#5a5048",
-  "--node-category": "#7fa3b8",
-  "--node-taste": "#e8dcc8",
-  "--node-watchlist": "#f5b94266",
-  "--node-ghost": "#e8dcc855",
-  "--edge": "#2a221a",
-  "--edge-ghost": "#e8dcc840",
-  "--edge-active": "#f5b942",
+  "--verdict-loved-soft": "#cf9d48",
+  "--verdict-liked": "#ecdcb8",
+  "--verdict-meh": "#8f857a",
+  "--verdict-disliked": "#d4573f",
+  "--node-category": "#e07b39",
 };
 
 /** The page background, for server-rendered metadata (theme-color, manifest). */
@@ -46,17 +40,11 @@ export interface GraphPalette {
   label: string;
   accent: string;
   loved: string;
+  lovedSoft: string;
   liked: string;
   meh: string;
   disliked: string;
-  unrated: string;
   category: string;
-  taste: string;
-  watchlist: string;
-  ghost: string;
-  edge: string;
-  edgeGhost: string;
-  edgeActive: string;
 }
 
 let palette: GraphPalette | null = null;
@@ -69,17 +57,11 @@ export function graphPalette(): GraphPalette {
     label: token("--fg"),
     accent: token("--accent"),
     loved: token("--verdict-loved"),
+    lovedSoft: token("--verdict-loved-soft"),
     liked: token("--verdict-liked"),
     meh: token("--verdict-meh"),
     disliked: token("--verdict-disliked"),
-    unrated: token("--node-unrated"),
     category: token("--node-category"),
-    taste: token("--node-taste"),
-    watchlist: token("--node-watchlist"),
-    ghost: token("--node-ghost"),
-    edge: token("--edge"),
-    edgeGhost: token("--edge-ghost"),
-    edgeActive: token("--edge-active"),
   };
   // only memoize a real DOM read; the fallback stays re-readable
   if (typeof document !== "undefined") palette = p;

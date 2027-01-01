@@ -19,7 +19,7 @@ test.describe("render performance gates", () => {
     expect(repaints, "canvas repaints in 2s while idle").toBeLessThanOrEqual(5);
   });
 
-  test("three.js never loads unless 3D is chosen", async ({ page }) => {
+  test("the chart stays a small lazy chunk", async ({ page }) => {
     const heavy: string[] = [];
     page.on("response", (res) => {
       if (res.url().includes("/_next/static/chunks/")) heavy.push(res.url());
@@ -27,14 +27,13 @@ test.describe("render performance gates", () => {
     await openPanel(page, "Graph", "Taste Graph");
     await expect(page.locator("canvas").first()).toBeVisible();
     await page.waitForTimeout(1000);
-    // the three.js chunk is >1MB raw; nothing that large should have loaded
     const sizes = await Promise.all(
       heavy.map(async (u) => {
         const r = await page.request.get(u);
         return (await r.body()).length;
       })
     );
-    expect(Math.max(0, ...sizes), "largest chunk loaded for the 2D graph").toBeLessThan(800_000);
+    expect(Math.max(0, ...sizes), "largest chunk loaded for the graph").toBeLessThan(800_000);
   });
 
   test("typing stays responsive during a long streamed reply", async ({ page }) => {

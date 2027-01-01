@@ -4,64 +4,15 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import StreamingInfo from "./StreamingInfo";
 import type { GraphNode, GraphLink } from "@/lib/vault";
-import type { ForceGraphMethods as Graph2DMethods } from "react-force-graph-2d";
 import { Markdown } from "./Markdown";
-import { useHeatEngine, SpotCard, nodeColor, endId, withAlpha, norm, heatColor, pinNodes, rgb } from "./useHeatEngine";
+import { useHeatEngine, SpotCard, endId, norm } from "./useHeatEngine";
 import { onThinking, type ThinkingEvent } from "@/lib/liveThinking";
 import { graphPalette } from "@/lib/theme";
 import { useGraph, type GraphData } from "@/lib/graphClient";
 import { Chip, IconButton, Sheet } from "./ui";
 import { FitIcon, InfoIcon } from "./icons";
 
-const Graph2D = dynamic(() => import("./Graph2D"), { ssr: false });
-const Graph3D = dynamic(() => import("./Graph3D"), { ssr: false });
-
-// --- size by what matters ----------------------------------------------------
-// A node's radius follows how connected it is: hubs (Crime, Michael Mann) read
-// as hubs, a one-link title stays small. Categories get the bigger ramp.
-function nodeRadius(n: GraphNode, degree: number): number {
-  if (n.kind === "taste" || n.kind === "ghost") return 3.5;
-  if (n.kind === "watchlist") return 4;
-  if (n.kind === "genre") return Math.min(14, 5 + Math.sqrt(degree) * 1.9);
-  return Math.min(9, 4 + Math.sqrt(degree) * 1.2);
-}
-const HUB_DEGREE = 6;
-
-// --- paint helpers (all cached per palette color) -----------------------------
-// ctx.shadowBlur per node per frame was the single most expensive thing the
-// canvas did. A radial-gradient sprite rendered once per color and blitted
-// with drawImage is one texture copy. The "lit sphere" core is a radial
-// gradient too, built per paint from three cached stops.
-const SPRITE = 64;
-const sprites = new Map<string, HTMLCanvasElement>();
-function glowSprite(hex: string): HTMLCanvasElement {
-  let c = sprites.get(hex);
-  if (c) return c;
-  c = document.createElement("canvas");
-  c.width = c.height = SPRITE;
-  const g = c.getContext("2d")!;
-  const grad = g.createRadialGradient(SPRITE / 2, SPRITE / 2, 0, SPRITE / 2, SPRITE / 2, SPRITE / 2);
-  grad.addColorStop(0, withAlpha(hex, 0.55));
-  grad.addColorStop(0.4, withAlpha(hex, 0.16));
-  grad.addColorStop(1, withAlpha(hex, 0));
-  g.fillStyle = grad;
-  g.fillRect(0, 0, SPRITE, SPRITE);
-  sprites.set(hex, c);
-  return c;
-}
-const shades = new Map<string, { light: string; dark: string }>();
-function shadeOf(color: string): { light: string; dark: string } {
-  let s = shades.get(color);
-  if (s) return s;
-  const [r, g, b] = rgb(color);
-  const mix = (c: number, t: number, to: number) => Math.round(c + (to - c) * t);
-  s = {
-    light: `rgb(${mix(r, 0.55, 255)},${mix(g, 0.55, 255)},${mix(b, 0.55, 255)})`,
-    dark: `rgb(${mix(r, 0.45, 0)},${mix(g, 0.45, 0)},${mix(b, 0.45, 0)})`,
-  };
-  shades.set(color, s);
-  return s;
-}
+const StarChart = dynamic(() => import("./StarChart"), { ssr: false });
 
 type WikiPage = { title: string; content: string };
 // keyed by the node it was fetched for: a selection whose page has not landed
@@ -170,7 +121,7 @@ function GraphView({
   const [size, setSize] = useState({ width: 600, height: 600 });
   const [selected, setSelected] = useState<GraphNode | null>(null);
   const [wiki, setWiki] = useState<WikiState | null>(null);
-  const fg2dRef = useRef<Graph2DMethods | undefined>(undefined);
+  const [fitSignal, setFitSignal] = useState(0);
 
   // cached lookup sets (rebuilt only when the real graph changes)
   const realIds = useMemo(() => new Set(data.nodes.map((n) => n.id)), [data]);
@@ -205,7 +156,7 @@ function GraphView({
   }, [realIds, realEdges, data]);
 
   // merged view the graphs + engine consume; identity changes only when a
-  // flush lands (load-bearing: per-render churn would keep the d3 sim boiling)
+  // flush lands
   const liveData = useMemo(
     () =>
       ghosts.nodes.length || ghosts.links.length
@@ -224,20 +175,6 @@ function GraphView({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  // 2D: frame the whole constellation once the layout settles for a given
-  // data set (and again when the canvas changes size); a user's own zoom is
-  // never overridden mid-session. Fit is also a button.
-  const fittedForRef = useRef<GraphData | null>(null);
-  const onEngineStop = useCallback(() => {
-    if (fittedForRef.current === dataRef.current) return;
-    fittedForRef.current = dataRef.current;
-    fg2dRef.current?.zoomToFit(400, 36);
-  }, []);
-  useEffect(() => {
-    if (mode === "2d" && fittedForRef.current === data) fg2dRef.current?.zoomToFit(400, 36);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size]);
 
   useEffect(() => {
     if (!selected) return;
@@ -284,51 +221,13 @@ function GraphView({
     return ids;
   }, [selected, data]);
 
-  const touchesSelected = (l: GraphLink) =>
-    !!selected && (endId(l.source) === selected.id || endId(l.target) === selected.id);
-
-  // edges fade with distance from the selection; with nothing selected, the
-  // threads between hubs read a little stronger than the rest
-  const edgeColor = (l: GraphLink): string => {
-    const p = graphPalette();
-    if ((l as { ghost?: boolean }).ghost) return p.edgeGhost;
-    if (neighborIds) {
-      if (touchesSelected(l)) return p.edgeActive;
-      const a = endId(l.source);
-      const b = endId(l.target);
-      return withAlpha(p.label, neighborIds.has(a) || neighborIds.has(b) ? 0.2 : 0.045);
-    }
-    const hubs = (degree.get(endId(l.source)) ?? 0) >= HUB_DEGREE ? 1 : 0;
-    const hubs2 = (degree.get(endId(l.target)) ?? 0) >= HUB_DEGREE ? 1 : 0;
-    return withAlpha(p.label, 0.09 + 0.05 * (hubs + hubs2));
-  };
-
-  // heat overrides toward glow; the cold rest keeps selection dim/highlight,
-  // and recedes while a live show is running so the hot nodes read clearly.
-  // "live heat" is read from the engine inside the paint callbacks (they run
-  // at draw time, not render time).
+  // heat and spotlight only: StarChart reads them as it paints
   const engine = useHeatEngine(liveData, {
     spotTtlMs: 8000,
-    // shimmer needs render ticks while the stream is active but nothing is hot
     tickWhenIdle: () => Date.now() - lastEventAtRef.current < 6000,
-    coldNode: (n) => {
-      if (neighborIds) return neighborIds.has(n.id) ? nodeColor(n) : withAlpha(nodeColor(n), 0.14);
-      if (engine.heatRef.current.size > 0) return withAlpha(nodeColor(n), 0.3);
-      // stream active, nothing hot yet — the whole graph breathes ("indexing")
-      if (Date.now() - lastEventAtRef.current < 6000) return withAlpha(nodeColor(n), 0.38 + 0.12 * Math.sin(Date.now() / 250));
-      return nodeColor(n);
-    },
-    coldLink: (l) => edgeColor(l as unknown as GraphLink),
-    coldLinkWidth: (l) => (touchesSelected(l as unknown as GraphLink) ? 1.6 : 1),
   });
-  const engineFgRef = engine.fgRef;
-  const fit = useCallback(() => {
-    if (mode === "2d") fg2dRef.current?.zoomToFit(400, 36);
-    else engineFgRef.current?.zoomToFit(600, 40);
-  }, [mode, engineFgRef]);
 
-  // flush buffered ghost ops ≤2×/s: one sim re-heat per flush, not per event;
-  // pinning first means only the NEW nodes move — the constellation holds still
+  // flush buffered ghost ops ≤2×/s, so a burst of events is one update
   useEffect(() => {
     let lastData = dataRef.current;
     const iv = window.setInterval(() => {
@@ -346,7 +245,6 @@ function GraphView({
       const ops = pendingOpsRef.current.splice(0);
       const { realIds, realEdges } = realRef.current;
       const base = dataRef.current;
-      pinNodes(base.nodes);
       setGhostState((s) => {
         const cur = s.for === base ? s.ghosts : EMPTY_GHOSTS;
         const next = growGhosts(cur, ops, realIds, realEdges, now);
@@ -403,125 +301,40 @@ function GraphView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pickNode = (node: object) => {
-    const n = node as unknown as GraphNode;
-    setSelected((cur) => (cur?.id === n.id ? null : n));
-  };
+  // names inside a page are links to other stars: travel there
+  function followLink(e: React.MouseEvent) {
+    const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
+    if (!href?.startsWith("#")) return;
+    e.preventDefault();
+    const name = norm(decodeURIComponent(href.slice(1)));
+    const bare = (id: string) => norm(id.replace(/\s*\(\d{4}\)$/, ""));
+    const hit = data.nodes.find((n) => norm(n.id) === name) ?? data.nodes.find((n) => bare(n.id) === name);
+    if (hit) setSelected(hit);
+  }
 
   const selectedDegree = selected ? (degree.get(selected.id) ?? 0) : 0;
 
   return (
-    <div ref={containerRef} className="graph-ground relative h-full w-full">
+    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
       {data.nodes.length === 0 ? (
         <div className="flex h-full items-center justify-center text-sm text-muted">
           The taste graph is empty — talk movies and watch it grow.
         </div>
-      ) : mode === "3d" ? (
-        <Graph3D
-          fgRef={engine.fgRef}
-          paused={!active}
-          width={size.width}
-          height={size.height}
-          graphData={liveData}
-          backgroundColor={graphPalette().background}
-          showNavInfo={false}
-          enableNodeDrag={false}
-          nodeLabel={(n) => (n as unknown as GraphNode).label}
-          onNodeClick={pickNode}
-          onBackgroundClick={() => setSelected(null)}
-          {...engine.graphProps}
-        />
       ) : (
-        <Graph2D
-          fgRef={fg2dRef}
-          paused={!active}
+        <StarChart
           width={size.width}
           height={size.height}
-          graphData={liveData}
-          // transparent: the container's gradient ground shows through
-          backgroundColor="rgba(0,0,0,0)"
-          d3AlphaDecay={0.05}
-          d3VelocityDecay={0.5}
-          onEngineStop={onEngineStop}
-          // pad each node's clickable area beyond its drawn radius so taps land on
-          // touch screens; also helps mouse aim
-          nodePointerAreaPaint={(node, color, ctx) => {
-            const n = node as unknown as GraphNode & { x: number; y: number };
-            ctx.fillStyle = color;
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, nodeRadius(n, degree.get(n.id) ?? 0) + 8, 0, 2 * Math.PI);
-            ctx.fill();
-          }}
-          linkColor={engine.graphProps.linkColor}
-          linkWidth={engine.graphProps.linkWidth}
-          onNodeClick={pickNode}
-          onBackgroundClick={() => setSelected(null)}
-          nodeCanvasObject={(node, ctx, globalScale) => {
-            const n = node as unknown as GraphNode & { x: number; y: number };
-            // the first frames paint before the simulation has placed a node;
-            // a gradient at NaN throws, so wait for a position
-            if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return;
-            const d = degree.get(n.id) ?? 0;
-            const hub = n.kind === "genre" && d >= HUB_DEGREE;
-            // heat is read through refs at paint time, so the 2D view is
-            // exactly as live as the 3D one whenever a repaint happens
-            const h = engine.heatRef.current.get(n.id) ?? 0;
-            const base = nodeColor(n);
-            const color = h > 0.05 ? heatColor(base, h) : base;
-            const r = nodeRadius(n, d) + h * 3;
-            const isSelected = selected?.id === n.id;
-            const dimmed = neighborIds ? !neighborIds.has(n.id) : false;
-            ctx.save();
-            if (dimmed) ctx.globalAlpha = 0.2;
-            else if (h <= 0.05) {
-              if (engine.heatRef.current.size > 0) ctx.globalAlpha = 0.35;
-              else if (Date.now() - lastEventAtRef.current < 6000) ctx.globalAlpha = 0.42 + 0.12 * Math.sin(Date.now() / 250);
-            }
-            // bloom: one cached sprite per palette color (accent when hot);
-            // hubs and the selection bloom wider
-            const gr = r * (hub || isSelected ? 3.2 : 2.4);
-            ctx.drawImage(glowSprite(h > 0.05 ? graphPalette().accent : base), n.x - gr, n.y - gr, gr * 2, gr * 2);
-            // lit sphere: highlight up-left, shade at the rim
-            const { light, dark } = shadeOf(color.startsWith("#") ? color : base);
-            const g = ctx.createRadialGradient(n.x - r * 0.35, n.y - r * 0.35, r * 0.1, n.x, n.y, r);
-            g.addColorStop(0, light);
-            g.addColorStop(0.55, color);
-            g.addColorStop(1, dark);
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(n.x, n.y, r, 0, 2 * Math.PI);
-            ctx.fill();
-            // hubs carry a thin halo ring; the selection a brighter one
-            if (hub || isSelected) {
-              ctx.strokeStyle = isSelected ? graphPalette().edgeActive : withAlpha(base, 0.4);
-              ctx.lineWidth = (isSelected ? 1.5 : 1) / globalScale;
-              ctx.beginPath();
-              ctx.arc(n.x, n.y, r + (isSelected ? 4 : 3) / globalScale, 0, 2 * Math.PI);
-              ctx.stroke();
-            }
-            // labels in tiers so the fitted view is a constellation, not
-            // soup: hubs as small caps once ~6 screen px across (the only
-            // labels at the fit zoom on a desktop), the other categories and
-            // the titles only once a zoom makes them big enough to own the
-            // space under them, notes deeper still, anything lit always
-            const screenR = r * globalScale;
-            const lit = (neighborIds && !dimmed) || h > 0.5 || isSelected;
-            const show =
-              lit ||
-              (n.kind === "genre" && screenR >= (hub ? 6 : 11)) ||
-              ((n.kind === "movie" || n.kind === "watchlist") && screenR >= 12) ||
-              (n.kind === "taste" && globalScale > 1.8);
-            if (show) {
-              const caps = n.kind === "genre";
-              ctx.font = `${caps ? 500 : 400} ${(caps ? 10 : 11) / globalScale}px sans-serif`;
-              ctx.letterSpacing = caps ? `${0.9 / globalScale}px` : "0px";
-              ctx.textAlign = "center";
-              ctx.textBaseline = "top";
-              ctx.fillStyle = withAlpha(graphPalette().label, lit || caps ? 0.88 : 0.72);
-              ctx.fillText(caps ? n.label.toUpperCase() : n.label, n.x, n.y + r + 3 / globalScale);
-            }
-            ctx.restore();
-          }}
+          base={data}
+          live={liveData}
+          selected={selected}
+          neighborIds={neighborIds}
+          heatRef={engine.heatRef}
+          streaming={() => !!engine.spot || Date.now() - lastEventAtRef.current < 6000}
+          spotId={engine.spot?.id}
+          depth={mode === "3d"}
+          paused={!active}
+          fitSignal={fitSignal}
+          onSelect={(n) => setSelected((cur) => (n && cur?.id !== n.id ? n : null))}
         />
       )}
 
@@ -537,11 +350,11 @@ function GraphView({
           <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-surface-1/85 p-1 backdrop-blur-md">
             {(["2d", "3d"] as const).map((m) => (
               <Chip key={m} selected={mode === m} onClick={() => onModeChange(m)} className="rounded-full border-transparent px-4">
-                {m.toUpperCase()}
+                {m === "2d" ? "Chart" : "3D"}
               </Chip>
             ))}
             <span aria-hidden className="mx-0.5 h-6 w-px bg-border-strong" />
-            <IconButton label="Fit the whole graph" className="rounded-full" onClick={fit}>
+            <IconButton label="Show whole chart" className="rounded-full" onClick={() => setFitSignal((n) => n + 1)}>
               <FitIcon size={18} />
             </IconButton>
             <IconButton label="Legend" className="rounded-full" aria-expanded={legendOpen} onClick={() => setLegendOpen((v) => !v)}>
@@ -552,29 +365,7 @@ function GraphView({
       )}
       {legendOpen && (
         <div className="absolute bottom-20 left-1/2 z-10 w-64 -translate-x-1/2 rounded-2xl border border-border bg-surface-1/95 p-4 text-sm backdrop-blur-sm md:text-xs">
-          <div className="mb-2 text-xs font-semibold tracking-[0.08em] text-muted">WHAT THE COLORS MEAN</div>
-          {(
-            [
-              ["loved", "loved"],
-              ["liked", "liked"],
-              ["meh", "meh"],
-              ["disliked", "disliked"],
-              ["unrated", "seen, no verdict yet"],
-              ["category", "genre, person, theme…"],
-              ["watchlist", "on your watchlist"],
-              ["taste", "a taste note"],
-            ] as const
-          ).map(([k, label]) => (
-            <div key={k} className="flex items-center gap-2.5 py-1 text-fg">
-              <span
-                aria-hidden
-                className="inline-block h-3 w-3 shrink-0 rounded-full"
-                style={{ backgroundColor: graphPalette()[k], boxShadow: `0 0 8px ${graphPalette()[k]}` }}
-              />
-              {label}
-            </div>
-          ))}
-          <div className="mt-2 text-muted">Bigger means more connected. Pinch to zoom; names appear as you get closer.</div>
+          <Key />
         </div>
       )}
 
@@ -586,7 +377,7 @@ function GraphView({
         title={selected ? (typeof wikiPage === "object" && wikiPage ? wikiPage.title : selected.label) : ""}
       >
         {selected && (
-          <div className="break-words pb-2">
+          <div key={selected.id} className="break-words pb-2" onClickCapture={followLink}>
             {(selected.kind === "movie" || selected.kind === "watchlist") && (
               <StreamingInfo key={selected.id} id={selected.id} />
             )}
@@ -599,11 +390,40 @@ function GraphView({
               ) : (
                 <div className="text-muted">Not written up yet — this title is linked from other pages but has no page of its own.</div>
               ))}
-            {typeof wikiPage === "object" && wikiPage && <Markdown text={wikiPage.content} />}
+            {typeof wikiPage === "object" && wikiPage && <Markdown text={wikiPage.content.replace(/^\s*#\s.*\n/, "")} />}
           </div>
         )}
       </Sheet>
     </div>
+  );
+}
+
+function Key() {
+  const p = graphPalette();
+  const star = (fill: string, r: number) => <circle cx="8" cy="8" r={r} fill={fill} />;
+  const items: [string, React.ReactNode][] = [
+    ["loved", star(p.loved, 6)],
+    ["liked", star(p.liked, 4)],
+    ["meh, or no verdict yet", star(p.meh, 3)],
+    ["disliked", star(p.disliked, 2.6)],
+    ["on your watchlist", <circle key="w" cx="8" cy="8" r="4" fill="none" stroke={p.label} strokeWidth="1.3" />],
+    ["person, platform, era… (zoom in)", <path key="c" d="M8 4l4 4-4 4-4-4z" fill={p.category} />],
+    ["a taste note (zoom in)", <path key="t" d="M5 8h6M8 5v6" stroke={p.label} strokeWidth="1.2" />],
+  ];
+  return (
+    <>
+      <ul>
+        {items.map(([label, mark]) => (
+          <li key={label} className="flex items-center gap-2.5 py-1 text-fg">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden className="shrink-0">
+              {mark}
+            </svg>
+            {label}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-muted">Bigger means you rated it higher. Faint lines join your top-rated titles in each theme.</p>
+    </>
   );
 }
 

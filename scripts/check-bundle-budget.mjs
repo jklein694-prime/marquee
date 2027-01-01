@@ -1,6 +1,6 @@
 // Client bundle budget gate — run after `next build`. Reads the build manifest,
 // gzips every chunk the root page loads on first paint, and fails when the
-// total crosses the budget. Lazy chunks (force-graph, three.js) are reported
+// total crosses the budget. Lazy chunks (force-graph) are reported
 // but only the initial set is gated: they load on demand by design.
 //
 //   node scripts/check-bundle-budget.mjs            # gate
