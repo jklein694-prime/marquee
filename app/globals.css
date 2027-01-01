@@ -9,7 +9,7 @@
   - status: danger / success / info
   - graph: verdict is ordinal (lightness), kind is categorical (hue)
 
-  Canvas and three.js code reads these through lib/theme.ts, so the CSS is
+  Canvas code reads these through lib/theme.ts, so the CSS is
   the single source of truth. Graph tokens are plain hex (6 or 8 digit) on
   purpose: three.js and the 2D canvas parse those, not modern rgb() syntax.
 */
@@ -43,17 +43,11 @@
   --info-subtle: rgb(127 163 184 / 0.15);
 
   --verdict-loved: #f5b942;
-  --verdict-liked: #d19a4a;
-  --verdict-meh: #8a8178;
-  --verdict-disliked: #c0452f;
-  --node-unrated: #5a5048; /* a movie page without a verdict: visibly "not data" */
-  --node-category: #7fa3b8; /* cool steel: structure, not taste */
-  --node-taste: #e8dcc8;
-  --node-watchlist: #f5b94266; /* translucent loved: on the list, not yet a verdict */
-  --node-ghost: #e8dcc855;
-  --edge: #ece2cf1c; /* cream threads; the 2D view scales the alpha itself */
-  --edge-ghost: #e8dcc840;
-  --edge-active: #f5b942;
+  --verdict-loved-soft: #cf9d48; /* an 8: burns lower, so the 9s and 10s carry the chart */
+  --verdict-liked: #ecdcb8;
+  --verdict-meh: #8f857a;
+  --verdict-disliked: #d4573f;
+  --node-category: #e07b39;
 }
 
 @theme inline {
@@ -158,12 +152,6 @@ button:active:not(:disabled),
 
 /* the taste graph's ground: a warm radial dust over the page black, so the
    constellation has depth instead of sitting on flat black */
-.graph-ground {
-  background:
-    radial-gradient(120% 80% at 50% 42%, rgb(245 185 66 / 0.07) 0%, rgb(245 185 66 / 0.02) 40%, transparent 70%),
-    radial-gradient(120% 80% at 50% 42%, #1a1510 0%, #0f0c09 45%, #080605 100%);
-}
-
 /* bottom sheet (mobile node details, menus) */
 @keyframes sheet-up {
   from {

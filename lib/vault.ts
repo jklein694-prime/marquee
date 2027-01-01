@@ -27,6 +27,7 @@ export interface GraphNode {
   kind: NodeKind;
   verdict?: string;
   rating?: number;
+  dim?: (typeof DIMENSIONS)[number]; // category nodes: which kind of category
   text?: string; // taste nodes are synthesized from a bullet; this IS their content
 }
 export interface GraphLink {
@@ -105,7 +106,11 @@ export function readWikiPage(
   const page = resolvePage(path.basename(id)); // no traversal via the query param
   if (!page) return null;
   const { content } = matter(fs.readFileSync(page.file, "utf8"));
-  return { title: page.title, content: content.replace(WIKILINK, "$1") };
+  // wikilinks become in-page links; the graph's detail sheet opens that node.
+  // parens are encoded too — titles end in "(2021)", which closes a md link
+  const link = (_: string, name: string) =>
+    `[${name.trim()}](#${encodeURIComponent(name.trim()).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})`;
+  return { title: page.title, content: content.replace(WIKILINK, link) };
 }
 
 /**
@@ -184,7 +189,8 @@ export function buildGraph(): { nodes: GraphNode[]; links: GraphLink[] } {
   // category pages (all dimensions)
   for (const file of categoryFiles) {
     const name = path.basename(file, ".md");
-    addNode({ id: name, label: name, kind: "genre" });
+    const dim = path.basename(path.dirname(file)) as GraphNode["dim"];
+    addNode({ id: name, label: name, kind: "genre", dim });
   }
 
   // movie pages

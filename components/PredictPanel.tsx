@@ -3,22 +3,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { GraphNode, GraphLink } from "@/lib/vault";
-import {
-  useHeatEngine,
-  SpotCard,
-  nodeColor,
-  rgb,
-  norm,
-  endId,
-  pinNodes,
-} from "./useHeatEngine";
+import { useHeatEngine, SpotCard, norm, endId } from "./useHeatEngine";
 import { TitleSearch, type SearchResult } from "./QuickRate";
-import { graphPalette } from "@/lib/theme";
 import { Poster } from "./Poster";
 import { Button } from "./ui";
 import { useGraph } from "@/lib/graphClient";
 
-const Graph3D = dynamic(() => import("./Graph3D"), { ssr: false });
+const StarChart = dynamic(() => import("./StarChart"), { ssr: false });
 
 type GhostSet = { nodes: GraphNode[]; links: GraphLink[] };
 const EMPTY_GHOSTS: GhostSet = { nodes: [], links: [] };
@@ -72,7 +63,6 @@ function PredictPanel({ version, active = true }: { version: number; active?: bo
   const abortRef = useRef<AbortController | null>(null);
   const queueRef = useRef<{ id: string; label: string; thought: string }[]>([]);
   const lastPopRef = useRef(0);
-  const heatEmptyRef = useRef(true);
   // the screened title materializes as a ghost (only when it isn't already a
   // node) and streams evidence edges to each considered node
   const [ghost, setGhost] = useState<GhostSet>(EMPTY_GHOSTS);
@@ -86,20 +76,7 @@ function PredictPanel({ version, active = true }: { version: number; active?: bo
     [graph, ghost]
   );
 
-  const engine = useHeatEngine(liveData, {
-    autoRotate: true,
-    tickWhenIdle: phase === "thinking", // ambient shimmer needs ticks pre-first-hit
-    coldNode: (n) => {
-      const [r, g, b] = rgb(nodeColor(n));
-      if (phase !== "thinking") return `rgb(${r},${g},${b})`;
-      // cold nodes recede while the engine thinks; before the first hit the
-      // whole graph shimmers gently — "indexing"
-      const a = heatEmptyRef.current ? 0.3 + 0.12 * Math.sin(Date.now() / 250) : 0.35;
-      return `rgba(${r},${g},${b},${a})`;
-    },
-    coldLink: (l) => ((l as { ghost?: boolean }).ghost ? graphPalette().edgeGhost : graphPalette().edge),
-  });
-  heatEmptyRef.current = engine.heatRef.current.size === 0;
+  const engine = useHeatEngine(liveData);
 
   // the graph container only exists past the search phase, so re-attach on
   // change; ignore the 0x0 readings while the panel is hidden (display: none)
@@ -208,7 +185,6 @@ function PredictPanel({ version, active = true }: { version: number; active?: bo
       setGhost(EMPTY_GHOSTS);
     } else {
       screenIdRef.current = screenId;
-      pinNodes(graph.nodes); // only the forming title moves — no jiggle
       setGhost({
         nodes: [{ id: screenId, label: screenId, kind: "ghost" } as GraphNode],
         links: [],
@@ -303,17 +279,20 @@ function PredictPanel({ version, active = true }: { version: number; active?: bo
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden">
       {graph.nodes.length > 0 && (
-        <Graph3D
-          fgRef={engine.fgRef}
-          paused={!active}
+        <StarChart
           width={size.width}
           height={size.height}
-          graphData={liveData}
-          backgroundColor={graphPalette().background}
-          controlType="orbit"
-          showNavInfo={false}
-          enableNodeDrag={false}
-          {...engine.graphProps}
+          base={graph}
+          live={liveData}
+          selected={null}
+          neighborIds={null}
+          heatRef={engine.heatRef}
+          streaming={() => phase === "thinking"}
+          spotId={engine.spot?.id}
+          focusId={ghost.nodes[0]?.id}
+          depth
+          paused={!active}
+          onSelect={() => {}}
         />
       )}
 

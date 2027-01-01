@@ -24,7 +24,7 @@ app on a headless Jetson Nano ("wikigardener").
 - A chat turn is a server-side background job (`lib/turns.ts`). It keeps running when the phone app is suspended, and the client reconnects from its last event. Only an explicit Stop aborts it.
 
 ## Constraints
-- First-paint JS is gated by `npm run budget` (`scripts/check-bundle-budget.mjs`). Heavy libraries (force-graph, three.js) must stay lazy.
+- First-paint JS is gated by `npm run budget` (`scripts/check-bundle-budget.mjs`). Heavy libraries (force-graph) must stay lazy.
 - Phone is the primary target. Check layout changes against the e2e viewport profiles.
 - `jetson/` runs on Python 3.6.9 and GCC 7, as root, headless. Keep scripts idempotent and make optional steps degrade instead of aborting an update.
 - Never edit `package-lock.json` or `.env*` by hand. A hook blocks it. Document new variables in `.env.example`.

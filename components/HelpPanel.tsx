@@ -154,25 +154,25 @@ doesn't.`,
   {
     id: "graph",
     title: "The Taste Graph",
-    body: `A live map of your taste that grows as you talk. Warm colors are your verdicts;
-the cool color is structure:
+    body: `A star chart of your taste that grows as you talk. Every star is a title, and it
+sits inside the genre or theme it belongs to, leaning toward its other themes.
 
-- **gold** — a title you loved
-- **amber** — a title you liked
-- **taupe** — a title you felt "meh" about
-- **rust** — a title you disliked
-- **dim grey** — a title with a page but no verdict yet
-- **steel blue** — a category page (genre, person, theme, style, platform, era,
-  setting). These are the bigger nodes.
-- **faded gold** — something on your watchlist
-- **cream** — a taste note (a distilled preference). These are the smallest nodes.
+- **Size** is your rating: your 10s are the biggest stars.
+- **Color** is your verdict: amber for loved, cream for liked, gray for meh, red for disliked.
+- **An open circle** is on your watchlist, not seen yet.
+- **Faint lines** join your top-rated titles in each theme.
 
-**Bigger means more connected.** Tap a node to open its page and light up its
-neighbourhood; everything else recedes. Tap again, or the background, to deselect.
-The capsule at the bottom switches **2D/3D**, **fits** the whole graph, and shows
-this **legend**. **3D** is a choice, not the default, on a phone — it costs battery.
+**Zoom in** for more titles, plus the smaller categories (orange diamonds: people,
+platforms, eras) and your taste notes (small crosses).
 
-**A node with no page** doesn't mean it's broken or reserved — it means the app knows
+**Tap a star or a theme name** to open its page and light up its connections. Names
+inside the page are links that take you to that star. Tap the background to close it.
+
+The capsule at the bottom switches **Chart/3D**, shows the **whole chart**, and explains
+the **legend**. **3D** is the same chart with depth: drag to turn it. It keeps moving, so
+it uses more battery on a phone.
+
+**A star with no page** doesn't mean it's broken or reserved — it means the app knows
 about it (something links to it) but no page has been written *yet*. For categories,
 Louie fills it in as the topic comes up; for watchlist items it's by design, because
 full pages exist only for things you've actually **seen**.`,
